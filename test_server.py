@@ -104,6 +104,18 @@ class FlightsApiTest(unittest.TestCase):
         _, body = self.get(f"/v1/flights/search?origin=MAN&destination=BCN&departure_date={last + timedelta(days=1)}")
         self.assertIn(last.isoformat(), body["errors"][0]["detail"])
 
+    def test_trial_2_fixes(self):
+        status, body = self.search("&child_ages=13")
+        self.assertEqual((status, body["errors"][0]["code"]), (400, "UNKNOWN_PARAMETER"))
+        _, body = self.get("/v1/airports?city=New+York&country_code=US")
+        self.assertIn("New York City", body["meta"]["note"])
+        # No short feeder hops and no doubling back on short trips.
+        _, body = self.search("&limit=200", "origin=BRS&destination=NAP")
+        for o in body["data"]:
+            self.assertNotIn("MAN", [seg["destination"] for sl in o["slices"] for seg in sl["segments"]][:-1])
+            for sl in o["slices"]:
+                self.assertLessEqual(sl["stops"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

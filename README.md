@@ -13,7 +13,9 @@ carriers with real base airports (they keep away from slot-bound hubs such as
 Heathrow, and from small fields beside a big airport). Each route has a timetable that repeats week
 to week, with stable flight numbers. Connections are built through hubs with
 real connecting times, and never double back (no Gatwick to Barcelona via
-Manchester). Fares depend on distance, day of week, season, time of
+Manchester) or start with a short feeder hop; two stops are offered only on
+trips over 3,000 km. Flights from the Americas to Europe and Africa mostly
+leave in the evening and land the next morning. Fares depend on distance, day of week, season, time of
 day and seats left, and come in fare brands with different bags and change
 rules.
 
@@ -47,6 +49,7 @@ Self-check: `python3 test_server.py`.
 - Durations are given twice: ISO 8601 (`"PT2H20M"`) and whole minutes (`duration_minutes`).
 - Search dates run from today to 330 days ahead. The error for a later date names the last allowed date.
 - CORS is open (`Access-Control-Allow-Origin: *`), so a web page can call the API directly.
+- Unknown query parameters are an error (400), so a misspelt one is never silently ignored.
 - Errors come as a list, with HTTP status 400 (bad input) or 404 (unknown airport or path):
 
 ```bash
@@ -78,7 +81,7 @@ matches, then larger airports.
 | Parameter | Required | Meaning |
 |---|---|---|
 | `q` | no | Text matched against the code, name, city and alternative names. Case and accents are ignored (`krakow` finds Kraków). |
-| `city` | no | The served city, matched exactly (case and accents ignored): `city=London&country_code=GB` gives LCY, LGW, LHR, LTN and STN (without `country_code` it adds London, Ontario). |
+| `city` | no | The served city, matched exactly (case and accents ignored): `city=London&country_code=GB` gives LCY, LGW, LHR, LTN and STN (without `country_code` it adds London, Ontario). If nothing matches, `meta.note` suggests similar city names (`New York` gives `New York City`). |
 | `country_code` | no | ISO 3166 two-letter code, for example `PT`. |
 | `size` | no | `large`, `medium`, `small` or `any` (default). |
 | `limit` | no | 1 to 500. Default 20. |
@@ -135,7 +138,7 @@ Offers for a route on given dates, as a return trip or one way.
 | `departure_date` | yes | Local date of the outbound flight. |
 | `return_date` | no | Local date of the return flight, on or after `departure_date`. Leave it out for one way. |
 | `adults` | no | 1 to 9. Default 1. |
-| `children` | no | Aged 2 to 11, 0 to 9. Default 0. |
+| `children` | no | Aged 2 to 11, 0 to 9. Default 0. Anyone 12 or over flies as an adult. |
 | `infants` | no | Under 2, on an adult's lap; no more than `adults`. Default 0. Everyone together: at most 9. |
 | `cabin_class` | no | `economy` (default), `premium_economy`, `business` or `first`. On a journey where a short flight lacks that cabin, that segment's `cabin_class` shows the cabin actually flown. |
 | `max_connections` | no | 0 (non-stop only), 1 or 2 (default), in each direction. |
@@ -167,7 +170,7 @@ and `arriving_at`, `duration`, `distance_km`, `cabin_class` and, when another
 flight follows, `layover_minutes_after`.
 
 Example: two adults, Manchester to Porto, Friday to Monday. This is the
-cheapest offer, non-stop each way on a low-cost carrier (the full response has 108):
+cheapest offer, non-stop each way on a low-cost carrier (the full response has 114):
 
 ```bash
 curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departure_date=2027-05-14&return_date=2027-05-17&adults=2&limit=1"
@@ -317,7 +320,7 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
   ],
   "meta": {
     "count": 1,
-    "total": 108,
+    "total": 114,
     "currency": "GBP",
     "search": {
       "origin": "MAN",

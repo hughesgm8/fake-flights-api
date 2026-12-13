@@ -183,7 +183,7 @@ def flies(code, a, b):
     if a > b:
         a, b = b, a
     al, d = AIRLINE[code], km(a, b)
-    if d < 150 or not (serves(al, a) and serves(al, b)):
+    if d < 200 or not (serves(al, a) and serves(al, b)):   # shorter trips go by road or rail
         return False
     sizes = {AIRPORTS[a]["size"], AIRPORTS[b]["size"]}
     if al["model"] == "low_cost":
@@ -237,6 +237,8 @@ def schedule(code, a, b):
         dep = 6 * 60 + i * span + rng.randrange(0, max(span - 30, 5), 5)
         if d > 7000 and rng.random() < 0.5:
             dep = rng.randrange(19 * 60, 23 * 60 + 30, 5)   # overnight long-haul
+        if d > 4500 and AIRPORTS[a]["longitude"] < -30 < AIRPORTS[b]["longitude"] < 60 and rng.random() < 0.85:
+            dep = rng.randrange(17 * 60, 23 * 60, 5)   # Americas to Europe and Africa: mostly overnight
         number = rng.randrange(1, 300) if d > 4000 else rng.randrange(300, 3000)
         out.append((f"{code}{number}", dep, frozenset(days)))
     return out
@@ -266,11 +268,11 @@ def paths(o, d, max_connections):
     found = [[(c, o, d)] for c in AIRLINE if flies(c, o, d)]
     if max_connections >= 1:
         for h in HUBS:
-            if h in (o, d) or km(o, h) + km(h, d) > direct * 1.35 + 400:
-                continue
+            if h in (o, d) or km(o, h) + km(h, d) > direct * 1.2 + 400 or min(km(o, h), km(h, d)) < 300:
+                continue   # no long detours, and no short feeder hops (Bristol to Naples via Manchester)
             # No backtracking: the hub must not be far beyond the destination, nor send you back
             # away from it (Gatwick to Barcelona via Manchester).
-            if km(o, h) > direct * 1.05 + 200 or km(h, d) > direct * 1.12:
+            if km(o, h) > direct + 100 or km(h, d) > direct * 1.12:
                 continue
             for c1 in AIRLINE:
                 if AIRLINE[c1]["model"] != "network" or not flies(c1, o, h):
@@ -278,12 +280,12 @@ def paths(o, d, max_connections):
                 for c2 in AIRLINE:
                     if AIRLINE[c2]["model"] == "network" and _partners(c1, c2) and flies(c2, h, d):
                         found.append([(c1, o, h), (c2, h, d)])
-    if max_connections >= 2 and len(found) < 8:
+    if max_connections >= 2 and len(found) < 8 and direct > 3000:   # two stops only for long trips
         for h1 in HUBS:
-            if h1 in (o, d) or km(o, h1) > direct * 1.1 + 400:
+            if h1 in (o, d) or km(o, h1) > direct * 1.1 + 400 or km(o, h1) < 300:
                 continue
-            for h2 in HUBS:   # every hop must get closer to the destination: no zig-zags
-                if h2 in (o, d, h1) or not km(h2, d) < km(h1, d) < direct \
+            for h2 in HUBS:   # every hop must get closer to the destination and further from the origin
+                if h2 in (o, d, h1) or not km(h2, d) < km(h1, d) < direct or not km(o, h1) < km(o, h2) \
                         or km(o, h1) + km(h1, h2) + km(h2, d) > direct * 1.5 + 600:
                     continue
                 for c1 in AIRLINE:
@@ -506,6 +508,7 @@ Prices in {CURRENCY}, as decimal strings ("123.45"). Dates are YYYY-MM-DD. Times
 airport, ISO 8601 with UTC offset. Durations are ISO 8601 ("PT2H5M") with a duration_minutes twin.
 Lists come as {{"data": [...], "meta": {{...}}}}; one item as {{"data": {{...}}}}.
 Errors come as {{"errors": [{{"status", "code", "title", "detail", "source": {{"parameter"}}}}]}}.
+Unknown query parameters are a 400 error.
 
 GET /v1/airports?q=TEXT&city=London&country_code=GB&size=large&limit=20
     Airports with scheduled flights (about 4,000, worldwide). q matches code, name, city or other names,
@@ -518,7 +521,7 @@ GET /v1/flights/search?origin=MAN&destination=BCN&departure_date=YYYY-MM-DD&retu
         &adults=2&children=0&infants=0&cabin_class=economy&max_connections=2&sort=price&limit=50
     origin and destination are IATA airport codes. return_date is optional (leave it out for one way).
     Only fares with a seat for every adult and child are returned (seats_available is at least that).
-    adults 1 to {MAX_PASSENGERS}; children (2 to 11) and infants (under 2, on a lap) 0 to {MAX_PASSENGERS},
+    adults 1 to {MAX_PASSENGERS} (12 and over); children (2 to 11) and infants (under 2, on a lap) 0 to {MAX_PASSENGERS},
     with infants no more than adults and everyone together at most {MAX_PASSENGERS}.
     cabin_class: {", ".join(CABINS)}. max_connections 0 to 2 (default 2), per direction.
     sort: price (default) or duration. limit 1 to 200 (default 50).
@@ -605,12 +608,20 @@ def _choice_param(qs, name, options, default):
     return v
 
 
+def _known(qs, *names):
+    unknown = sorted(set(qs) - set(names))
+    if unknown:
+        hint = f"Parameters here: {', '.join(names)}." if names else "This endpoint takes no parameters."
+        raise ApiError(400, "UNKNOWN_PARAMETER", f"Unknown parameter '{unknown[0]}'. {hint}", unknown[0])
+
+
 def route(path, qs):
     """Return (status, body) for a GET request; body is a dict, or a str for plain text."""
     path = path.rstrip("/") or "/"
     if path in ("/", "/v1", "/v1/docs"):
         return 200, DOCS
     if path == "/v1/airports":
+        _known(qs, "q", "city", "country_code", "size", "limit")
         q = _fold(_one(qs, "q"))
         country = _one(qs, "country_code").upper()
         city = _fold(_one(qs, "city"))
@@ -621,16 +632,24 @@ def route(path, qs):
         rank = {"large": 0, "medium": 1, "small": 2}
         found.sort(key=lambda a: (a["iata_code"].lower() != q, _fold(a["city_name"]) != q,
                                   not _fold(a["city_name"]).startswith(q), rank[a["size"]], a["name"]))
-        return 200, {"data": [airport_json(a["iata_code"]) for a in found[:limit]],
-                     "meta": {"count": min(len(found), limit), "total": len(found)}}
+        meta = {"count": min(len(found), limit), "total": len(found)}
+        if city and not found:
+            near = sorted({a["city_name"] for a in AIRPORTS.values() if city in _fold(a["city_name"])})[:5]
+            meta["note"] = (f"No airport serves a city called '{_one(qs, 'city')}'. "
+                            + (f"Similar names: {', '.join(near)}. " if near else "") + "Try q= to search more widely.")
+        return 200, {"data": [airport_json(a["iata_code"]) for a in found[:limit]], "meta": meta}
     m = re.fullmatch(r"/v1/airports/([A-Za-z]{3})", path)
     if m:
+        _known(qs)
         return 200, {"data": airport_json(_airport_param({"code": [m.group(1)]}, "code"))}
     if path == "/v1/airlines":
+        _known(qs)
         data = [{"iata_code": a["code"], "name": a["name"], "model": a["model"], "alliance": a["alliance"],
                  "hubs": a["hubs"], "home_continents": a["home"]} for a in AIRLINE.values()]
         return 200, {"data": data, "meta": {"count": len(data), "note": "These airlines are fictional."}}
     if path == "/v1/flights/search":
+        _known(qs, "origin", "destination", "departure_date", "return_date", "adults", "children", "infants",
+               "cabin_class", "max_connections", "sort", "limit")
         o, d = _airport_param(qs, "origin"), _airport_param(qs, "destination")
         if o == d:
             raise ApiError(400, "INVALID_PARAMETER", "'origin' and 'destination' must be different airports.", "destination")
