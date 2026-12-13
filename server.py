@@ -435,6 +435,8 @@ def search(o, d, dep_day, ret_day, adults, children, infants, cabin, max_connect
         base_adult *= 0.92 if back else 1.0
         tax_adult = sum(_slice_tax(s, cabin) for s in slices)
         seats = min(_seats(s, cabin, dep_day if s is out else ret_day) for s in slices)
+        if seats < adults + children:   # infants sit on a lap
+            continue
         if seats <= 3:
             base_adult *= 1.1
         brand_cabin = cabin if (owner["model"], cabin) in BRANDS else "economy"
@@ -485,14 +487,17 @@ airport, ISO 8601 with UTC offset. Durations are ISO 8601 ("PT2H5M") with a dura
 Lists come as {{"data": [...], "meta": {{...}}}}; one item as {{"data": {{...}}}}.
 Errors come as {{"errors": [{{"status", "code", "title", "detail", "source": {{"parameter"}}}}]}}.
 
-GET /v1/airports?q=TEXT&country_code=GB&size=large&limit=20
-    Airports with scheduled flights (about 4,000, worldwide). q matches code, name or city, accents ignored.
+GET /v1/airports?q=TEXT&city=London&country_code=GB&size=large&limit=20
+    Airports with scheduled flights (about 4,000, worldwide). q matches code, name, city or other names,
+    accents ignored. city matches city_name exactly: city=London&country_code=GB gives London's airports.
+    City codes such as LON are not airports; search each airport of the city instead.
 GET /v1/airports/{{iata_code}}
 GET /v1/airlines
     The airlines in this API (fictional), their hubs and alliances.
 GET /v1/flights/search?origin=MAN&destination=BCN&departure_date=YYYY-MM-DD&return_date=YYYY-MM-DD
         &adults=2&children=0&infants=0&cabin_class=economy&max_connections=2&sort=price&limit=50
     origin and destination are IATA airport codes. return_date is optional (leave it out for one way).
+    Only fares with a seat for every adult and child are returned (seats_available is at least that).
     adults 1 to {MAX_PASSENGERS}; children (2 to 11) and infants (under 2, on a lap) 0 to {MAX_PASSENGERS},
     with infants no more than adults and everyone together at most {MAX_PASSENGERS}.
     cabin_class: {", ".join(CABINS)}. max_connections 0 to 2 (default 2), per direction.
@@ -501,6 +506,14 @@ GET /v1/flights/search?origin=MAN&destination=BCN&departure_date=YYYY-MM-DD&retu
 
 The same query always returns the same offers.
 """
+
+
+# IATA codes for cities with several airports. Searches need airport codes, so these get a helpful 404.
+METRO_CODES = {"LON": ("London", "GB"), "PAR": ("Paris", "FR"), "NYC": ("New York City", "US"), "MIL": ("Milan", "IT"), "ROM": ("Rome", "IT"),
+               "TYO": ("Tokyo", "JP"), "OSA": ("Osaka", "JP"), "SEL": ("Seoul", "KR"), "BJS": ("Beijing", "CN"), "MOW": ("Moscow", "RU"),
+               "STO": ("Stockholm", "SE"), "WAS": ("Washington", "US"), "CHI": ("Chicago", "US"), "BUE": ("Buenos Aires", "AR"),
+               "SAO": ("São Paulo", "BR"), "RIO": ("Rio de Janeiro", "BR"), "YTO": ("Toronto", "CA"), "YMQ": ("Montréal", "CA"),
+               "JKT": ("Jakarta", "ID"), "BUH": ("Bucharest", "RO"), "REK": ("Reykjavík", "IS")}
 
 
 class ApiError(Exception):
@@ -527,6 +540,12 @@ def _airport_param(qs, name):
     code = _one(qs, name, required=True).upper()
     if not re.fullmatch(r"[A-Z]{3}", code):
         raise ApiError(400, "INVALID_PARAMETER", f"'{name}' must be a three-letter IATA airport code, such as LHR.", name)
+    if code in METRO_CODES:
+        city, country = METRO_CODES[code]
+        codes = ", ".join(a["iata_code"] for a in AIRPORTS.values()
+                          if a["city_name"] == city and a["country_code"] == country and a["size"] != "small")
+        raise ApiError(404, "UNKNOWN_AIRPORT", f"'{code}' is a city code; this API needs an airport code. {city}'s airports "
+                       f"are {codes}: search each one, or list them with GET /v1/airports?city={city.replace(' ', '+')}&country_code={country}.", name)
     if code not in AIRPORTS:
         raise ApiError(404, "UNKNOWN_AIRPORT",
                        f"No airport with scheduled flights has the code '{code}'. Find codes with GET /v1/airports?q=.", name)
@@ -543,8 +562,10 @@ def _date_param(qs, name, required=False):
         raise ApiError(400, "INVALID_DATE", f"'{name}' must be a date in the form YYYY-MM-DD, got '{v}'.", name)
     if d < date.today():
         raise ApiError(400, "DATE_IN_PAST", f"'{name}' is in the past ({v}).", name)
-    if d > date.today() + timedelta(days=MAX_DAYS_AHEAD):
-        raise ApiError(400, "DATE_TOO_FAR", f"'{name}' is more than {MAX_DAYS_AHEAD} days ahead ({v}).", name)
+    last = date.today() + timedelta(days=MAX_DAYS_AHEAD)
+    if d > last:
+        raise ApiError(400, "DATE_TOO_FAR", f"'{name}' is more than {MAX_DAYS_AHEAD} days ahead ({v}); "
+                       f"the last allowed date is {last.isoformat()}.", name)
     return d
 
 
@@ -572,10 +593,11 @@ def route(path, qs):
     if path == "/v1/airports":
         q = _fold(_one(qs, "q"))
         country = _one(qs, "country_code").upper()
+        city = _fold(_one(qs, "city"))
         size = _choice_param(qs, "size", ["any", "large", "medium", "small"], "any")
         limit = _int_param(qs, "limit", 20, 1, 500)
         found = [a for a in AIRPORTS.values() if (not q or q in a["_search"])
-                 and (not country or a["country_code"] == country) and (size == "any" or a["size"] == size)]
+                 and (not country or a["country_code"] == country) and (not city or _fold(a["city_name"]) == city) and (size == "any" or a["size"] == size)]
         rank = {"large": 0, "medium": 1, "small": 2}
         found.sort(key=lambda a: (a["iata_code"].lower() != q, _fold(a["city_name"]) != q,
                                   not _fold(a["city_name"]).startswith(q), rank[a["size"]], a["name"]))

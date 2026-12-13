@@ -84,6 +84,26 @@ class FlightsApiTest(unittest.TestCase):
         self.assertEqual(body["data"][0]["iata_code"], "KRK")
         self.assertEqual(self.get("/v1/airports/lhr")[1]["data"]["city_name"], "London")
 
+    def test_trial_fixes(self):
+        # Every offer has a seat for each adult and child.
+        _, body = self.search("&adults=5&children=2&infants=1&limit=200", "origin=MAN&destination=BCN")
+        self.assertTrue(body["data"])
+        self.assertTrue(all(o["seats_available"] >= 7 for o in body["data"]))
+        # City codes get a 404 that lists the city's airports.
+        status, body = self.search("", "origin=LON&destination=BCN")
+        self.assertEqual(status, 404)
+        self.assertIn("LHR", body["errors"][0]["detail"])
+        # city= filters exactly; airports serve the right city.
+        _, body = self.get("/v1/airports?city=london&country_code=GB")
+        self.assertEqual({a["iata_code"] for a in body["data"]} - {"LCY", "LGW", "LHR", "LTN", "STN"}, set())
+        self.assertIn("LHR", {a["iata_code"] for a in body["data"]})
+        self.assertEqual(self.get("/v1/airports/LPL")[1]["data"]["city_name"], "Liverpool")
+        self.assertEqual(self.get("/v1/airports/AMS")[1]["data"]["city_name"], "Amsterdam")
+        # The too-far error names the last allowed date.
+        last = date.today() + timedelta(days=server.MAX_DAYS_AHEAD)
+        _, body = self.get(f"/v1/flights/search?origin=MAN&destination=BCN&departure_date={last + timedelta(days=1)}")
+        self.assertIn(last.isoformat(), body["errors"][0]["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

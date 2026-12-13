@@ -16,10 +16,15 @@ large_airport, medium_airport or small_airport.
 import csv
 import math
 import sys
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
 SIZES = {"large_airport": "large", "medium_airport": "medium", "small_airport": "small"}
+
+
+def fold(text):
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(ch)).strip()
 
 
 def km(la1, lo1, la2, lo2):
@@ -41,9 +46,19 @@ def main(airports_path, cities_path, airportsdata_path):
         lat, lon = float(a["latitude_deg"]), float(a["longitude_deg"])
         near = cities.get(a["iso_country"]) or [c for cs in cities.values() for c in cs]
         tz = tzs.get(code) or min(near, key=lambda c: km(lat, lon, c[0], c[1]))[2]
-        # The city an airport serves: the largest city within 50 km (Gatwick serves London).
-        served = [c for c in near if km(lat, lon, c[0], c[1]) <= 50]
-        city = max(served, key=lambda c: c[4])[3] if served else a["municipality"]
+        # The city an airport serves, from the cities within 50 km: a city of 2 million or more
+        # (Luton serves London); else the city the airport's municipality names (Liverpool's airport
+        # serves Liverpool, not Manchester) unless it is a suburb under a quarter of the largest's size;
+        # else the largest.
+        served = sorted((c for c in near if km(lat, lon, c[0], c[1]) <= 50), key=lambda c: -c[4])
+        town = fold(a["municipality"].split(",")[0])
+        named = [c for c in served if fold(c[3]) == town and c[4] * 4 >= served[0][4]]   # not a small suburb
+        if served and served[0][4] >= 2_000_000:
+            city = served[0][3]
+        elif named or served:
+            city = (named or served)[0][3]
+        else:
+            city = a["municipality"]
         seen.add(code)
         out.append([code, a["icao_code"] or a["gps_code"], a["name"], city, a["municipality"], a["iso_country"],
                     a["iso_region"], a["continent"], f"{lat:.4f}", f"{lon:.4f}", SIZES[a["type"]], tz,

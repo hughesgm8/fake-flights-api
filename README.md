@@ -43,7 +43,7 @@ Self-check: `python3 test_server.py`.
 - Money is pounds sterling (`GBP`), given as decimal strings such as `"123.45"`, as real flight APIs do. Parse them before doing arithmetic.
 - Dates are `YYYY-MM-DD`. Times are local to the airport, ISO 8601 with UTC offset (`2027-05-14T10:20:00+01:00`). A flight can arrive on a later local date than it left.
 - Durations are given twice: ISO 8601 (`"PT2H20M"`) and whole minutes (`duration_minutes`).
-- Search dates run from today to 330 days ahead.
+- Search dates run from today to 330 days ahead. The error for a later date names the last allowed date.
 - CORS is open (`Access-Control-Allow-Origin: *`), so a web page can call the API directly.
 - Errors come as a list, with HTTP status 400 (bad input) or 404 (unknown airport or path):
 
@@ -76,12 +76,17 @@ matches, then larger airports.
 | Parameter | Required | Meaning |
 |---|---|---|
 | `q` | no | Text matched against the code, name, city and alternative names. Case and accents are ignored (`krakow` finds Kraków). |
+| `city` | no | The served city, matched exactly (case and accents ignored): `city=London&country_code=GB` gives LCY, LGW, LHR, LTN and STN (without `country_code` it adds London, Ontario). |
 | `country_code` | no | ISO 3166 two-letter code, for example `PT`. |
 | `size` | no | `large`, `medium`, `small` or `any` (default). |
 | `limit` | no | 1 to 500. Default 20. |
 
-`city_name` is the city the airport serves: the largest city within 50 km.
-Gatwick's `city_name` is London, and `municipality` gives the town it sits in.
+`city_name` is the city the airport serves, from the cities within 50 km: a
+city of 2 million or more if there is one (Gatwick and Luton serve London), else
+the city its municipality names (Liverpool's airport serves Liverpool), else the
+largest. `municipality` gives the town it sits in. A `q` search also matches
+alternative names, so `q=london` finds Londonderry too: use `city` to get only
+one city's airports.
 
 ```bash
 curl "http://127.0.0.1:8101/v1/airports?q=porto&limit=1"
@@ -106,7 +111,7 @@ curl "http://127.0.0.1:8101/v1/airports?q=porto&limit=1"
   ],
   "meta": {
     "count": 1,
-    "total": 17
+    "total": 15
   }
 }
 ```
@@ -124,7 +129,7 @@ Offers for a route on given dates, as a return trip or one way.
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `origin`, `destination` | yes | IATA airport codes from `/v1/airports`. |
+| `origin`, `destination` | yes | IATA airport codes from `/v1/airports`. City codes such as `LON` or `NYC` are not accepted: the 404 lists the city's airports, so search each one. |
 | `departure_date` | yes | Local date of the outbound flight. |
 | `return_date` | no | Local date of the return flight, on or after `departure_date`. Leave it out for one way. |
 | `adults` | no | 1 to 9. Default 1. |
@@ -147,7 +152,7 @@ Each offer is one way of making the whole trip, at one fare brand:
 | `cabin_class`, `fare_brand_name` | For example `economy` with `Economy Light`, `Economy Standard` or `Economy Flex`. Low-cost carriers sell `Basic`, `Regular` and `Plus`. |
 | `total_amount` | `base_amount` plus `tax_amount`, for all passengers. |
 | `passengers` | Price per passenger type: `adult`, `child`, `infant_without_seat`, each with `quantity` and amounts each. |
-| `seats_available` | Seats left at this fare, 1 to 9 (9 means 9 or more). |
+| `seats_available` | Seats left at this fare, 1 to 9 (9 means 9 or more). Always at least `adults` plus `children`: fares without a seat for everyone are left out. |
 | `baggage_per_passenger` | `carry_on` and `checked` bag counts, and `checked_weight_kg`. |
 | `conditions` | `change_before_departure` and `refund_before_departure`: `allowed` and a `penalty_amount`. |
 | `total_emissions_kg` | Estimated CO2 for all passengers with seats. |
@@ -160,7 +165,7 @@ and `arriving_at`, `duration`, `distance_km`, `cabin_class` and, when another
 flight follows, `layover_minutes_after`.
 
 Example: two adults, Manchester to Porto, Friday to Monday. This is the
-cheapest offer, one stop each way (the full response has 129):
+cheapest offer, one stop each way (the full response has 111):
 
 ```bash
 curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departure_date=2027-05-14&return_date=2027-05-17&adults=2&limit=1"
@@ -362,7 +367,7 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
   ],
   "meta": {
     "count": 1,
-    "total": 129,
+    "total": 111,
     "currency": "GBP",
     "search": {
       "origin": "MAN",
