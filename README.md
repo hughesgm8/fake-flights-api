@@ -9,9 +9,11 @@ Distances, flight times, time zones and daylight saving all follow from them.
 
 **Generated:** the airlines and everything they sell. 34 fictional airlines fly
 from real hub airports, in three fictional alliances, alongside five fictional low-cost
-carriers with real base airports. Each route has a timetable that repeats week
+carriers with real base airports (they keep away from slot-bound hubs such as
+Heathrow, and from small fields beside a big airport). Each route has a timetable that repeats week
 to week, with stable flight numbers. Connections are built through hubs with
-real connecting times. Fares depend on distance, day of week, season, time of
+real connecting times, and never double back (no Gatwick to Barcelona via
+Manchester). Fares depend on distance, day of week, season, time of
 day and seats left, and come in fare brands with different bags and change
 rules.
 
@@ -165,7 +167,7 @@ and `arriving_at`, `duration`, `distance_km`, `cabin_class` and, when another
 flight follows, `layover_minutes_after`.
 
 Example: two adults, Manchester to Porto, Friday to Monday. This is the
-cheapest offer, one stop each way (the full response has 111):
+cheapest offer, non-stop each way on a low-cost carrier (the full response has 108):
 
 ```bash
 curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departure_date=2027-05-14&return_date=2027-05-17&adults=2&limit=1"
@@ -175,27 +177,27 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
 {
   "data": [
     {
-      "id": "off_7ad81e63cf88a7a27628",
+      "id": "off_0959add98b752297dba1",
       "owner": {
-        "iata_code": "CQ",
-        "name": "Cormorant Air"
+        "iata_code": "LQ",
+        "name": "Lumen Air"
       },
       "cabin_class": "economy",
-      "fare_brand_name": "Economy Light",
-      "total_amount": "430.28",
-      "base_amount": "338.00",
+      "fare_brand_name": "Basic",
+      "total_amount": "308.28",
+      "base_amount": "216.00",
       "tax_amount": "92.28",
       "total_currency": "GBP",
       "passengers": [
         {
           "passenger_type": "adult",
           "quantity": 2,
-          "base_amount_each": "169.00",
+          "base_amount_each": "108.00",
           "tax_amount_each": "46.14",
-          "total_amount_each": "215.14"
+          "total_amount_each": "154.14"
         }
       ],
-      "seats_available": 7,
+      "seats_available": 5,
       "baggage_per_passenger": {
         "carry_on": 1,
         "checked": 0,
@@ -213,8 +215,8 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
           "penalty_currency": null
         }
       },
-      "total_emissions_kg": "546",
-      "total_duration_minutes": 965,
+      "total_emissions_kg": "514",
+      "total_duration_minutes": 265,
       "slices": [
         {
           "origin": {
@@ -231,60 +233,34 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
             "country_code": "PT",
             "time_zone": "Europe/Lisbon"
           },
-          "departing_at": "2027-05-14T10:20:00+01:00",
-          "arriving_at": "2027-05-14T18:35:00+01:00",
-          "duration": "PT8H15M",
-          "duration_minutes": 495,
-          "stops": 1,
-          "via": [
-            "CDG"
-          ],
+          "departing_at": "2027-05-14T09:40:00+01:00",
+          "arriving_at": "2027-05-14T12:00:00+01:00",
+          "duration": "PT2H20M",
+          "duration_minutes": 140,
+          "stops": 0,
+          "via": [],
           "segments": [
             {
               "marketing_carrier": {
-                "iata_code": "CQ",
-                "name": "Cormorant Air"
+                "iata_code": "LQ",
+                "name": "Lumen Air"
               },
               "operating_carrier": {
-                "iata_code": "CQ",
-                "name": "Cormorant Air"
+                "iata_code": "LQ",
+                "name": "Lumen Air"
               },
-              "flight_number": "CQ2783",
+              "flight_number": "LQ748",
               "aircraft": {
-                "iata_code": "223",
-                "name": "Airbus A220-300"
+                "iata_code": "32N",
+                "name": "Airbus A320neo"
               },
               "origin": "MAN",
-              "destination": "CDG",
-              "departing_at": "2027-05-14T10:20:00+01:00",
-              "arriving_at": "2027-05-14T12:30:00+02:00",
-              "duration": "PT1H10M",
-              "duration_minutes": 70,
-              "distance_km": 588,
-              "cabin_class": "economy",
-              "layover_minutes_after": 300
-            },
-            {
-              "marketing_carrier": {
-                "iata_code": "CQ",
-                "name": "Cormorant Air"
-              },
-              "operating_carrier": {
-                "iata_code": "CQ",
-                "name": "Cormorant Air"
-              },
-              "flight_number": "CQ550",
-              "aircraft": {
-                "iata_code": "7M8",
-                "name": "Boeing 737 MAX 8"
-              },
-              "origin": "CDG",
               "destination": "OPO",
-              "departing_at": "2027-05-14T17:30:00+02:00",
-              "arriving_at": "2027-05-14T18:35:00+01:00",
-              "duration": "PT2H5M",
-              "duration_minutes": 125,
-              "distance_km": 1231,
+              "departing_at": "2027-05-14T09:40:00+01:00",
+              "arriving_at": "2027-05-14T12:00:00+01:00",
+              "duration": "PT2H20M",
+              "duration_minutes": 140,
+              "distance_km": 1428,
               "cabin_class": "economy"
             }
           ]
@@ -304,60 +280,34 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
             "country_code": "GB",
             "time_zone": "Europe/London"
           },
-          "departing_at": "2027-05-17T13:05:00+01:00",
-          "arriving_at": "2027-05-17T20:55:00+01:00",
-          "duration": "PT7H50M",
-          "duration_minutes": 470,
-          "stops": 1,
-          "via": [
-            "CDG"
-          ],
+          "departing_at": "2027-05-17T18:35:00+01:00",
+          "arriving_at": "2027-05-17T20:40:00+01:00",
+          "duration": "PT2H5M",
+          "duration_minutes": 125,
+          "stops": 0,
+          "via": [],
           "segments": [
             {
               "marketing_carrier": {
-                "iata_code": "CQ",
-                "name": "Cormorant Air"
+                "iata_code": "LQ",
+                "name": "Lumen Air"
               },
               "operating_carrier": {
-                "iata_code": "CQ",
-                "name": "Cormorant Air"
+                "iata_code": "LQ",
+                "name": "Lumen Air"
               },
-              "flight_number": "CQ2126",
+              "flight_number": "LQ1841",
               "aircraft": {
-                "iata_code": "7M8",
-                "name": "Boeing 737 MAX 8"
+                "iata_code": "32N",
+                "name": "Airbus A320neo"
               },
               "origin": "OPO",
-              "destination": "CDG",
-              "departing_at": "2027-05-17T13:05:00+01:00",
-              "arriving_at": "2027-05-17T16:00:00+02:00",
-              "duration": "PT1H55M",
-              "duration_minutes": 115,
-              "distance_km": 1231,
-              "cabin_class": "economy",
-              "layover_minutes_after": 280
-            },
-            {
-              "marketing_carrier": {
-                "iata_code": "CQ",
-                "name": "Cormorant Air"
-              },
-              "operating_carrier": {
-                "iata_code": "CQ",
-                "name": "Cormorant Air"
-              },
-              "flight_number": "CQ1627",
-              "aircraft": {
-                "iata_code": "223",
-                "name": "Airbus A220-300"
-              },
-              "origin": "CDG",
               "destination": "MAN",
-              "departing_at": "2027-05-17T20:40:00+02:00",
-              "arriving_at": "2027-05-17T20:55:00+01:00",
-              "duration": "PT1H15M",
-              "duration_minutes": 75,
-              "distance_km": 588,
+              "departing_at": "2027-05-17T18:35:00+01:00",
+              "arriving_at": "2027-05-17T20:40:00+01:00",
+              "duration": "PT2H5M",
+              "duration_minutes": 125,
+              "distance_km": 1428,
               "cabin_class": "economy"
             }
           ]
@@ -367,7 +317,7 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
   ],
   "meta": {
     "count": 1,
-    "total": 111,
+    "total": 108,
     "currency": "GBP",
     "search": {
       "origin": "MAN",

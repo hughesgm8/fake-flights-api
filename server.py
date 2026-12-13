@@ -156,12 +156,22 @@ def _near_hub(airline, code, limit):
     return any(km(code, h) <= limit for h in airline["hubs"])
 
 
+NO_LOW_COST = {"LHR", "LCY", "HND", "JFK", "DXB", "DOH"}
+
+
+@lru_cache(maxsize=None)
+def _near_large(code):
+    return any(km(code, x) < 35 for x, a in AIRPORTS.items() if a["size"] == "large" and x != code)
+
+
 def serves(airline, code):
     a = AIRPORTS[code]
     if code in airline["hubs"]:
         return True
     if airline["model"] == "low_cost":
-        return a["continent"] in airline["home"] and a["size"] in ("large", "medium")
+        # Not at slot-bound hubs, nor at small fields next to a big airport (Cascais beside Lisbon).
+        return (a["continent"] in airline["home"] and code not in NO_LOW_COST and
+                (a["size"] == "large" or (a["size"] == "medium" and not _near_large(code))))
     if a["continent"] in airline["home"]:
         return a["size"] != "small" or _near_hub(airline, code, 2500)
     return a["size"] == "large"
@@ -179,8 +189,14 @@ def flies(code, a, b):
     if al["model"] == "low_cost":
         if d > 3800:
             return False
-        based = a in al["hubs"] or b in al["hubs"]
-        return _chance(0.55 if based else (0.06 if sizes == {"large"} else 0.0), "route", code, a, b)
+        bases = (a in al["hubs"]) + (b in al["hubs"])
+        if bases == 2:
+            p = 1.0
+        elif bases == 1:
+            p = 0.8 if sizes == {"large"} else 0.35
+        else:
+            p = 0.06 if sizes == {"large"} else 0.0
+        return _chance(p, "route", code, a, b)
     if a not in al["hubs"] and b not in al["hubs"]:
         return False
     other = b if a in al["hubs"] else a
@@ -251,6 +267,10 @@ def paths(o, d, max_connections):
     if max_connections >= 1:
         for h in HUBS:
             if h in (o, d) or km(o, h) + km(h, d) > direct * 1.35 + 400:
+                continue
+            # No backtracking: the hub must not be far beyond the destination, nor send you back
+            # away from it (Gatwick to Barcelona via Manchester).
+            if km(o, h) > direct * 1.05 + 200 or km(h, d) > direct * 1.12:
                 continue
             for c1 in AIRLINE:
                 if AIRLINE[c1]["model"] != "network" or not flies(c1, o, h):
