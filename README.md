@@ -1,13 +1,30 @@
 # Fake Flights API
 
-A small flight search API that runs on your own machine. It is not connected to
-any airline: the flights are generated, but they follow real geography (real
-airports, distances, time zones and connecting hubs), so they behave like a
-real search. The same query always returns the same offers.
+A flight search API that runs on your own machine, for prototypes and studies
+that need flight data without a real supplier.
+
+**Real:** the airports. There are 4,008 airports with scheduled airline service
+worldwide, with their codes, names, cities, coordinates and time zones.
+Distances, flight times, time zones and daylight saving all follow from them.
+
+**Generated:** the airlines and everything they sell. 34 fictional airlines fly
+from real hub airports, in three fictional alliances, alongside five fictional low-cost
+carriers with real base airports. Each route has a timetable that repeats week
+to week, with stable flight numbers. Connections are built through hubs with
+real connecting times. Fares depend on distance, day of week, season, time of
+day and seats left, and come in fare brands with different bags and change
+rules.
+
+The same query always returns the same offers.
 
 - Python 3.9 or later, standard library only. Nothing to install.
-- Listens on `127.0.0.1` only. Makes no outbound network calls and writes nothing to disk.
+- Listens on `127.0.0.1` only. Makes no network calls and writes nothing to disk.
 - Read-only: there is search, but no booking.
+
+The response shapes follow real flight APIs, in a simplified form:
+[Duffel](https://duffel.com/docs/api/offers) (offers, slices, segments, fare
+brands, conditions) and [Amadeus Flight Offers Search](https://github.com/amadeus4dev/amadeus-open-api-specification)
+(query parameters, error format, bookable seats).
 
 ## Run it
 
@@ -20,164 +37,351 @@ Self-check: `python3 test_server.py`.
 
 ## Conventions
 
-- Base URL `http://127.0.0.1:8101`. All endpoints are `GET` and versioned under `/v1/`.
-- Responses are JSON (`application/json; charset=utf-8`). `GET /` and `GET /v1/docs` return a plain-text summary.
-- Prices are whole pounds sterling (`GBP`).
-- Dates are ISO 8601 `YYYY-MM-DD`. Times are ISO 8601 in the local time of the airport, with its UTC offset (`2027-03-13T00:45:00+01:00`). Durations are in minutes.
-- Search dates must be from today up to 365 days ahead.
-- CORS is open (`Access-Control-Allow-Origin: *`), so a browser page can call it directly.
-- Errors use one shape, with HTTP status 400 (bad input) or 404 (unknown airport or path):
+- Base URL `http://127.0.0.1:8101`. All endpoints are `GET`, under `/v1/`.
+- `GET /` and `GET /v1/docs` return a plain-text summary of the endpoints.
+- A list comes as `{"data": [...], "meta": {...}}` and a single item as `{"data": {...}}`.
+- Money is pounds sterling (`GBP`), given as decimal strings such as `"123.45"`, as real flight APIs do. Parse them before doing arithmetic.
+- Dates are `YYYY-MM-DD`. Times are local to the airport, ISO 8601 with UTC offset (`2027-05-14T10:20:00+01:00`). A flight can arrive on a later local date than it left.
+- Durations are given twice: ISO 8601 (`"PT2H20M"`) and whole minutes (`duration_minutes`).
+- Search dates run from today to 330 days ahead.
+- CORS is open (`Access-Control-Allow-Origin: *`), so a web page can call the API directly.
+- Errors come as a list, with HTTP status 400 (bad input) or 404 (unknown airport or path):
+
+```bash
+curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departure_date=2027-05-14&return_date=2027-05-10"
+# HTTP 400
+```
 
 ```json
 {
-  "error": {
-    "status": 400,
-    "message": "'return' must be on or after 'depart'."
-  }
+  "errors": [
+    {
+      "status": 400,
+      "code": "INVALID_DATE",
+      "title": "Bad request",
+      "detail": "'return_date' must be on or after 'departure_date'.",
+      "source": {
+        "parameter": "return_date"
+      }
+    }
+  ]
 }
 ```
 
 ## `GET /v1/airports`
 
-The airports this API knows: the main airports of London, Paris, Barcelona,
-Amsterdam, Berlin, Rome, Lisbon, New York, Dubai, Tokyo, Singapore and Edinburgh,
-the common UK origins (Manchester, Birmingham, Bristol, Glasgow and others), and
-the hubs connections route through. Any other code returns 404.
+Search the airports. Exact code matches come first, then airports whose city
+matches, then larger airports.
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `q` | no | Text to match against the code, name or city, ignoring case. Leave it out for all airports. |
+| `q` | no | Text matched against the code, name, city and alternative names. Case and accents are ignored (`krakow` finds Kraków). |
+| `country_code` | no | ISO 3166 two-letter code, for example `PT`. |
+| `size` | no | `large`, `medium`, `small` or `any` (default). |
+| `limit` | no | 1 to 500. Default 20. |
+
+`city_name` is the city the airport serves: the largest city within 50 km.
+Gatwick's `city_name` is London, and `municipality` gives the town it sits in.
 
 ```bash
-curl "http://127.0.0.1:8101/v1/airports?q=manchester"
+curl "http://127.0.0.1:8101/v1/airports?q=porto&limit=1"
 ```
 
 ```json
 {
-  "airports": [
+  "data": [
     {
-      "code": "MAN",
-      "name": "Manchester Airport",
-      "city": "Manchester",
-      "country": "GB",
-      "latitude": 53.3537,
-      "longitude": -2.275,
-      "time_zone": "Europe/London"
+      "iata_code": "OPO",
+      "icao_code": "LPPR",
+      "name": "Francisco de Sá Carneiro Airport",
+      "city_name": "Porto",
+      "municipality": "Porto",
+      "country_code": "PT",
+      "region_code": "PT-13",
+      "latitude": 41.2481,
+      "longitude": -8.6814,
+      "size": "large",
+      "time_zone": "Europe/Lisbon"
     }
-  ]
+  ],
+  "meta": {
+    "count": 1,
+    "total": 17
+  }
 }
 ```
+
+`GET /v1/airports/{iata_code}` returns one airport, for example `/v1/airports/OPO`.
+
+## `GET /v1/airlines`
+
+The fictional airlines, with their hubs, alliance (`null` for low-cost
+carriers) and the continents they fly within.
 
 ## `GET /v1/flights/search`
 
-Flight offers for a route, as a return trip or one way. Each offer is one
-airline for both legs. Offers come shortest total journey first (then
-cheapest); there are always 24.
+Offers for a route on given dates, as a return trip or one way.
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `origin` | yes | Airport code from `/v1/airports`, for example `LHR`. |
-| `destination` | yes | Airport code, different from `origin`. |
-| `depart` | yes | Date of the outbound flight, `YYYY-MM-DD`, in the origin's local time. |
-| `return` | no | Date of the return flight, on or after `depart`. Leave it out for one way. |
+| `origin`, `destination` | yes | IATA airport codes from `/v1/airports`. |
+| `departure_date` | yes | Local date of the outbound flight. |
+| `return_date` | no | Local date of the return flight, on or after `departure_date`. Leave it out for one way. |
 | `adults` | no | 1 to 9. Default 1. |
+| `children` | no | Aged 2 to 11, 0 to 9. Default 0. |
+| `infants` | no | Under 2, on an adult's lap; no more than `adults`. Default 0. Everyone together: at most 9. |
+| `cabin_class` | no | `economy` (default), `premium_economy`, `business` or `first`. On a journey where a short flight lacks that cabin, that segment's `cabin_class` shows the cabin actually flown. |
+| `max_connections` | no | 0 (non-stop only), 1 or 2 (default), in each direction. |
+| `sort` | no | `price` (default, cheapest first) or `duration` (fastest first). |
+| `limit` | no | 1 to 200. Default 50. `meta.total` says how many offers there were. |
 
-Fields of an offer:
+An empty `data` list means there are no flights on that route and date. Small
+airports often fly only on some days of the week.
+
+Each offer is one way of making the whole trip, at one fare brand:
 
 | Field | Meaning |
 |---|---|
-| `id` | Unique for the query, for example `MANBCN270312270315-BQ23`. |
-| `airline` | `{ "name", "code" }`. |
-| `outbound`, `return` | A leg (below). `return` is `null` for one way. |
-| `total_duration_minutes` | Outbound plus return duration. |
-| `price_per_adult` | Fare per adult for the whole trip, in GBP. |
-| `total_price` | `price_per_adult` times `adults`. |
+| `id` | Unique, stable for the same query. |
+| `owner` | The airline selling the trip (`iata_code`, `name`). Connecting segments can be flown by an alliance partner. |
+| `cabin_class`, `fare_brand_name` | For example `economy` with `Economy Light`, `Economy Standard` or `Economy Flex`. Low-cost carriers sell `Basic`, `Regular` and `Plus`. |
+| `total_amount` | `base_amount` plus `tax_amount`, for all passengers. |
+| `passengers` | Price per passenger type: `adult`, `child`, `infant_without_seat`, each with `quantity` and amounts each. |
+| `seats_available` | Seats left at this fare, 1 to 9 (9 means 9 or more). |
+| `baggage_per_passenger` | `carry_on` and `checked` bag counts, and `checked_weight_kg`. |
+| `conditions` | `change_before_departure` and `refund_before_departure`: `allowed` and a `penalty_amount`. |
+| `total_emissions_kg` | Estimated CO2 for all passengers with seats. |
+| `total_duration_minutes` | Both directions added together. |
+| `slices` | One per direction. Each has origin, destination, `departing_at`, `arriving_at`, `duration`, `stops`, `via` and `segments`. |
 
-Fields of a leg: `origin`, `destination`, `departure`, `arrival` (local times
-with offset; the arrival can be the next day), `duration_minutes` (door to door,
-layovers included), `stops`, `via` (airport codes of the stops) and `segments`.
-Each segment has `flight_number`, `origin`, `destination`, `departure`,
-`arrival`, `duration_minutes` and, when a connection follows it,
-`layover_minutes_after`.
+A segment is one flight: `flight_number`, `marketing_carrier`,
+`operating_carrier`, `aircraft`, `origin`, `destination`, local `departing_at`
+and `arriving_at`, `duration`, `distance_km`, `cabin_class` and, when another
+flight follows, `layover_minutes_after`.
+
+Example: two adults, Manchester to Porto, Friday to Monday. This is the
+cheapest offer, one stop each way (the full response has 129):
 
 ```bash
-curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=BCN&depart=2027-03-12&return=2027-03-15&adults=4"
+curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departure_date=2027-05-14&return_date=2027-05-17&adults=2&limit=1"
 ```
-
-Response, shortened to the first of the 24 offers:
 
 ```json
 {
-  "query": {
-    "origin": "MAN",
-    "destination": "BCN",
-    "depart": "2027-03-12",
-    "return": "2027-03-15",
-    "adults": 4
-  },
-  "currency": "GBP",
-  "offers": [
+  "data": [
     {
-      "id": "MANBCN270312270315-BQ23",
-      "airline": {
-        "name": "Bluecrest",
-        "code": "BQ"
+      "id": "off_7ad81e63cf88a7a27628",
+      "owner": {
+        "iata_code": "CQ",
+        "name": "Cormorant Air"
       },
-      "outbound": {
-        "origin": "MAN",
-        "destination": "BCN",
-        "departure": "2027-03-12T21:45:00+00:00",
-        "arrival": "2027-03-13T00:45:00+01:00",
-        "duration_minutes": 120,
-        "stops": 0,
-        "via": [],
-        "segments": [
-          {
-            "flight_number": "BQ316",
-            "origin": "MAN",
-            "destination": "BCN",
-            "departure": "2027-03-12T21:45:00+00:00",
-            "arrival": "2027-03-13T00:45:00+01:00",
-            "duration_minutes": 120
-          }
-        ]
+      "cabin_class": "economy",
+      "fare_brand_name": "Economy Light",
+      "total_amount": "430.28",
+      "base_amount": "338.00",
+      "tax_amount": "92.28",
+      "total_currency": "GBP",
+      "passengers": [
+        {
+          "passenger_type": "adult",
+          "quantity": 2,
+          "base_amount_each": "169.00",
+          "tax_amount_each": "46.14",
+          "total_amount_each": "215.14"
+        }
+      ],
+      "seats_available": 7,
+      "baggage_per_passenger": {
+        "carry_on": 1,
+        "checked": 0,
+        "checked_weight_kg": null
       },
-      "return": {
-        "origin": "BCN",
-        "destination": "MAN",
-        "departure": "2027-03-15T09:15:00+01:00",
-        "arrival": "2027-03-15T10:35:00+00:00",
-        "duration_minutes": 140,
-        "stops": 0,
-        "via": [],
-        "segments": [
-          {
-            "flight_number": "BQ2665",
-            "origin": "BCN",
-            "destination": "MAN",
-            "departure": "2027-03-15T09:15:00+01:00",
-            "arrival": "2027-03-15T10:35:00+00:00",
-            "duration_minutes": 140
-          }
-        ]
+      "conditions": {
+        "change_before_departure": {
+          "allowed": false,
+          "penalty_amount": null,
+          "penalty_currency": null
+        },
+        "refund_before_departure": {
+          "allowed": false,
+          "penalty_amount": null,
+          "penalty_currency": null
+        }
       },
-      "total_duration_minutes": 260,
-      "price_per_adult": 125,
-      "total_price": 500,
-      "currency": "GBP"
+      "total_emissions_kg": "546",
+      "total_duration_minutes": 965,
+      "slices": [
+        {
+          "origin": {
+            "iata_code": "MAN",
+            "name": "Manchester Airport",
+            "city_name": "Manchester",
+            "country_code": "GB",
+            "time_zone": "Europe/London"
+          },
+          "destination": {
+            "iata_code": "OPO",
+            "name": "Francisco de Sá Carneiro Airport",
+            "city_name": "Porto",
+            "country_code": "PT",
+            "time_zone": "Europe/Lisbon"
+          },
+          "departing_at": "2027-05-14T10:20:00+01:00",
+          "arriving_at": "2027-05-14T18:35:00+01:00",
+          "duration": "PT8H15M",
+          "duration_minutes": 495,
+          "stops": 1,
+          "via": [
+            "CDG"
+          ],
+          "segments": [
+            {
+              "marketing_carrier": {
+                "iata_code": "CQ",
+                "name": "Cormorant Air"
+              },
+              "operating_carrier": {
+                "iata_code": "CQ",
+                "name": "Cormorant Air"
+              },
+              "flight_number": "CQ2783",
+              "aircraft": {
+                "iata_code": "223",
+                "name": "Airbus A220-300"
+              },
+              "origin": "MAN",
+              "destination": "CDG",
+              "departing_at": "2027-05-14T10:20:00+01:00",
+              "arriving_at": "2027-05-14T12:30:00+02:00",
+              "duration": "PT1H10M",
+              "duration_minutes": 70,
+              "distance_km": 588,
+              "cabin_class": "economy",
+              "layover_minutes_after": 300
+            },
+            {
+              "marketing_carrier": {
+                "iata_code": "CQ",
+                "name": "Cormorant Air"
+              },
+              "operating_carrier": {
+                "iata_code": "CQ",
+                "name": "Cormorant Air"
+              },
+              "flight_number": "CQ550",
+              "aircraft": {
+                "iata_code": "7M8",
+                "name": "Boeing 737 MAX 8"
+              },
+              "origin": "CDG",
+              "destination": "OPO",
+              "departing_at": "2027-05-14T17:30:00+02:00",
+              "arriving_at": "2027-05-14T18:35:00+01:00",
+              "duration": "PT2H5M",
+              "duration_minutes": 125,
+              "distance_km": 1231,
+              "cabin_class": "economy"
+            }
+          ]
+        },
+        {
+          "origin": {
+            "iata_code": "OPO",
+            "name": "Francisco de Sá Carneiro Airport",
+            "city_name": "Porto",
+            "country_code": "PT",
+            "time_zone": "Europe/Lisbon"
+          },
+          "destination": {
+            "iata_code": "MAN",
+            "name": "Manchester Airport",
+            "city_name": "Manchester",
+            "country_code": "GB",
+            "time_zone": "Europe/London"
+          },
+          "departing_at": "2027-05-17T13:05:00+01:00",
+          "arriving_at": "2027-05-17T20:55:00+01:00",
+          "duration": "PT7H50M",
+          "duration_minutes": 470,
+          "stops": 1,
+          "via": [
+            "CDG"
+          ],
+          "segments": [
+            {
+              "marketing_carrier": {
+                "iata_code": "CQ",
+                "name": "Cormorant Air"
+              },
+              "operating_carrier": {
+                "iata_code": "CQ",
+                "name": "Cormorant Air"
+              },
+              "flight_number": "CQ2126",
+              "aircraft": {
+                "iata_code": "7M8",
+                "name": "Boeing 737 MAX 8"
+              },
+              "origin": "OPO",
+              "destination": "CDG",
+              "departing_at": "2027-05-17T13:05:00+01:00",
+              "arriving_at": "2027-05-17T16:00:00+02:00",
+              "duration": "PT1H55M",
+              "duration_minutes": 115,
+              "distance_km": 1231,
+              "cabin_class": "economy",
+              "layover_minutes_after": 280
+            },
+            {
+              "marketing_carrier": {
+                "iata_code": "CQ",
+                "name": "Cormorant Air"
+              },
+              "operating_carrier": {
+                "iata_code": "CQ",
+                "name": "Cormorant Air"
+              },
+              "flight_number": "CQ1627",
+              "aircraft": {
+                "iata_code": "223",
+                "name": "Airbus A220-300"
+              },
+              "origin": "CDG",
+              "destination": "MAN",
+              "departing_at": "2027-05-17T20:40:00+02:00",
+              "arriving_at": "2027-05-17T20:55:00+01:00",
+              "duration": "PT1H15M",
+              "duration_minutes": 75,
+              "distance_km": 588,
+              "cabin_class": "economy"
+            }
+          ]
+        }
+      ]
     }
-  ]
+  ],
+  "meta": {
+    "count": 1,
+    "total": 129,
+    "currency": "GBP",
+    "search": {
+      "origin": "MAN",
+      "destination": "OPO",
+      "departure_date": "2027-05-14",
+      "return_date": "2027-05-17",
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "cabin_class": "economy",
+      "max_connections": 2,
+      "sort": "price"
+    }
+  }
 }
 ```
 
-A connecting leg has more than one segment, for example `"stops": 1, "via": ["FRA"]`,
-with `"layover_minutes_after": 145` on the first segment.
+## Data and licences
 
-Errors:
-
-```bash
-curl "http://127.0.0.1:8101/v1/flights/search?origin=LHR&destination=BCN&depart=2027-03-12&return=2027-03-10"
-# 400 {"error": {"status": 400, "message": "'return' must be on or after 'depart'."}}
-curl "http://127.0.0.1:8101/v1/flights/search?origin=LHR&destination=ZZZ&depart=2027-03-12"
-# 404 {"error": {"status": 404, "message": "Unknown airport 'ZZZ'. See GET /v1/airports for the airports this API knows."}}
-```
+- Airports from [OurAirports](https://ourairports.com/data/) (public domain), filtered to airports with an IATA code and scheduled service. Time zones are from [airportsdata](https://github.com/mborsetti/airportsdata) (MIT). The city each airport serves comes from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+- `tools/build_data.py` rebuilds `data/airports.csv` from those files. The server never needs them.
+- Airlines, flight numbers, schedules, aircraft assignments, fares, taxes and seat counts are invented. Any resemblance to a real airline's code or timetable is coincidental.
