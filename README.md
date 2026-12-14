@@ -49,7 +49,7 @@ Self-check: `python3 test_server.py`.
 - Durations are given twice: ISO 8601 (`"PT2H20M"`) and whole minutes (`duration_minutes`).
 - Search dates run from today to 330 days ahead. The error for a later date names the last allowed date.
 - CORS is open (`Access-Control-Allow-Origin: *`), so a web page can call the API directly.
-- Unknown query parameters are an error (400), so a misspelt one is never silently ignored.
+- Unknown or repeated query parameters are an error (400), so a misspelt one is never silently ignored.
 - Errors come as a list, with HTTP status 400 (bad input) or 404 (unknown airport or path):
 
 ```bash
@@ -146,7 +146,12 @@ Offers for a route on given dates, as a return trip or one way.
 | `limit` | no | 1 to 200. Default 50. `meta.total` says how many offers there were. |
 
 An empty `data` list means there are no flights on that route and date. Small
-airports often fly only on some days of the week.
+airports often fly only on some days of the week. Some airports serve only nearby
+places: Osaka Itami (ITM) is domestic, so search Kansai (KIX) for Osaka abroad.
+
+There is no open-jaw search (into one city, home from another): search two
+one-way trips. There is no time filter either: filter `departing_at` and
+`arriving_at` yourself.
 
 Each offer is one way of making the whole trip, at one fare brand:
 
@@ -162,7 +167,7 @@ Each offer is one way of making the whole trip, at one fare brand:
 | `conditions` | `change_before_departure` and `refund_before_departure`: `allowed` and a `penalty_amount`. |
 | `total_emissions_kg` | Estimated CO2 for all passengers with seats. |
 | `total_duration_minutes` | Both directions added together. |
-| `slices` | One per direction. Each has origin, destination, `departing_at`, `arriving_at`, `duration`, `stops`, `via` and `segments`. |
+| `slices` | One per direction. Each has origin, destination, `departing_at`, `arriving_at`, `duration`, `stops`, `via` (the connecting airports' codes in order, such as `["AMS"]`; `[]` if non-stop) and `segments`. |
 
 A segment is one flight: `flight_number`, `marketing_carrier`,
 `operating_carrier`, `aircraft`, `origin`, `destination`, local `departing_at`
@@ -170,7 +175,7 @@ and `arriving_at`, `duration`, `distance_km`, `cabin_class` and, when another
 flight follows, `layover_minutes_after`.
 
 Example: two adults, Manchester to Porto, Friday to Monday. This is the
-cheapest offer, non-stop each way on a low-cost carrier (the full response has 114):
+cheapest offer, non-stop each way on a low-cost carrier (the full response has 87):
 
 ```bash
 curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departure_date=2027-05-14&return_date=2027-05-17&adults=2&limit=1"
@@ -320,7 +325,7 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
   ],
   "meta": {
     "count": 1,
-    "total": 114,
+    "total": 87,
     "currency": "GBP",
     "search": {
       "origin": "MAN",

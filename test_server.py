@@ -116,6 +116,21 @@ class FlightsApiTest(unittest.TestCase):
             for sl in o["slices"]:
                 self.assertLessEqual(sl["stops"], 1)
 
+    def test_trial_3_fixes(self):
+        status, body = self.search("&limit=1&limit=2")
+        self.assertEqual((status, body["errors"][0]["code"]), (400, "DUPLICATE_PARAMETER"))
+        # Itami is domestic: abroad only by way of another Japanese airport.
+        _, body = self.search("&limit=200", "origin=ITM&destination=LHR")
+        for o in body["data"]:
+            self.assertEqual(server.AIRPORTS[o["slices"][0]["segments"][0]["destination"]]["country_code"], "JP")
+        # No first hop away from the destination (Singapore to Tokyo via Jakarta).
+        _, body = self.search("&limit=200", "origin=SIN&destination=HND")
+        self.assertNotIn("CGK", {v for o in body["data"] for sl in o["slices"] for v in sl["via"]})
+        # Long-haul business costs several times economy.
+        _, eco = self.search("&sort=price", "origin=LHR&destination=HND")
+        _, biz = self.search("&sort=price&cabin_class=business", "origin=LHR&destination=HND")
+        self.assertGreater(float(biz["data"][0]["total_amount"]), 4 * float(eco["data"][0]["total_amount"]))
+
 
 if __name__ == "__main__":
     unittest.main()

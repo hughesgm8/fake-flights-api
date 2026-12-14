@@ -157,6 +157,8 @@ def _near_hub(airline, code, limit):
 
 
 NO_LOW_COST = {"LHR", "LCY", "HND", "JFK", "DXB", "DOH"}
+# Airports limited by law to nearby flights: Itami is domestic only; LaGuardia and Reagan have perimeter rules.
+MAX_RANGE_KM = {"ITM": 0, "LGA": 2400, "DCA": 2100}
 
 
 @lru_cache(maxsize=None)
@@ -185,6 +187,10 @@ def flies(code, a, b):
     al, d = AIRLINE[code], km(a, b)
     if d < 200 or not (serves(al, a) and serves(al, b)):   # shorter trips go by road or rail
         return False
+    for x, y in ((a, b), (b, a)):
+        if x in MAX_RANGE_KM and (d > MAX_RANGE_KM[x] if MAX_RANGE_KM[x]
+                                  else AIRPORTS[x]["country_code"] != AIRPORTS[y]["country_code"]):
+            return False
     sizes = {AIRPORTS[a]["size"], AIRPORTS[b]["size"]}
     if al["model"] == "low_cost":
         if d > 3800:
@@ -272,7 +278,8 @@ def paths(o, d, max_connections):
                 continue   # no long detours, and no short feeder hops (Bristol to Naples via Manchester)
             # No backtracking: the hub must not be far beyond the destination, nor send you back
             # away from it (Gatwick to Barcelona via Manchester).
-            if km(o, h) > direct + 100 or km(h, d) > direct * 1.12:
+            # The first hop must also make headway (Singapore to Tokyo via Jakarta goes the wrong way).
+            if km(o, h) > direct + 100 or km(h, d) > direct * 1.12 or km(h, d) > direct - 0.25 * km(o, h) + 200:
                 continue
             for c1 in AIRLINE:
                 if AIRLINE[c1]["model"] != "network" or not flies(c1, o, h):
@@ -286,7 +293,7 @@ def paths(o, d, max_connections):
                 continue
             for h2 in HUBS:   # every hop must get closer to the destination and further from the origin
                 if h2 in (o, d, h1) or not km(h2, d) < km(h1, d) < direct or not km(o, h1) < km(o, h2) \
-                        or km(o, h1) + km(h1, h2) + km(h2, d) > direct * 1.5 + 600:
+                        or km(o, h1) + km(h1, h2) + km(h2, d) > direct * 1.3 + 600:
                     continue
                 for c1 in AIRLINE:
                     if AIRLINE[c1]["model"] != "network" or not flies(c1, o, h1):
@@ -418,8 +425,9 @@ def _slice_fare(segs, cabin, day):
     fare *= 1.1 if hour in (7, 8, 9, 17, 18, 19) else (0.88 if hour >= 21 or hour < 6 else 1.0)
     fare *= _rng("noise", segs[0]["number"], day.isoformat()).uniform(0.85, 1.25)
     long = dist > 4000
-    fare *= {"economy": 1, "premium_economy": 1.8 if long else 1.4, "business": 4.2 if long else 2.6,
-             "first": 7.0}[max((s_cabin for s_cabin in (_cabin_on(s["code"], km(s["a"], s["b"]), cabin) for s in segs)),
+    # Long-haul business is about seven to eight times economy, as on real flagship routes.
+    fare *= {"economy": 1, "premium_economy": 2.2 if long else 1.4, "business": 7.5 if long else 2.6,
+             "first": 13.0 if long else 4.0}[max((s_cabin for s_cabin in (_cabin_on(s["code"], km(s["a"], s["b"]), cabin) for s in segs)),
                                key=CABINS.index)]
     return fare
 
@@ -508,7 +516,7 @@ Prices in {CURRENCY}, as decimal strings ("123.45"). Dates are YYYY-MM-DD. Times
 airport, ISO 8601 with UTC offset. Durations are ISO 8601 ("PT2H5M") with a duration_minutes twin.
 Lists come as {{"data": [...], "meta": {{...}}}}; one item as {{"data": {{...}}}}.
 Errors come as {{"errors": [{{"status", "code", "title", "detail", "source": {{"parameter"}}}}]}}.
-Unknown query parameters are a 400 error.
+Unknown or repeated query parameters are a 400 error.
 
 GET /v1/airports?q=TEXT&city=London&country_code=GB&size=large&limit=20
     Airports with scheduled flights (about 4,000, worldwide). q matches code, name, city or other names,
@@ -526,6 +534,10 @@ GET /v1/flights/search?origin=MAN&destination=BCN&departure_date=YYYY-MM-DD&retu
     cabin_class: {", ".join(CABINS)}. max_connections 0 to 2 (default 2), per direction.
     sort: price (default) or duration. limit 1 to 200 (default 50).
     Dates from today up to {MAX_DAYS_AHEAD} days ahead. An empty data list means no flights on that route and date.
+    Each slice has stops and via (the connecting airports' IATA codes, in order: ["AMS"]).
+    For an open jaw (into one city, home from another) search two one-way trips. There is no filter
+    on times: filter departing_at and arriving_at yourself.
+    Some airports only serve nearby places: Osaka Itami (ITM) is domestic, so fly Osaka abroad from KIX.
 
 The same query always returns the same offers.
 """
@@ -613,6 +625,9 @@ def _known(qs, *names):
     if unknown:
         hint = f"Parameters here: {', '.join(names)}." if names else "This endpoint takes no parameters."
         raise ApiError(400, "UNKNOWN_PARAMETER", f"Unknown parameter '{unknown[0]}'. {hint}", unknown[0])
+    twice = sorted(k for k, v in qs.items() if len(v) > 1)
+    if twice:
+        raise ApiError(400, "DUPLICATE_PARAMETER", f"'{twice[0]}' is given more than once; give it once.", twice[0])
 
 
 def route(path, qs):
