@@ -131,6 +131,19 @@ class FlightsApiTest(unittest.TestCase):
         _, biz = self.search("&sort=price&cabin_class=business", "origin=LHR&destination=HND")
         self.assertGreater(float(biz["data"][0]["total_amount"]), 4 * float(eco["data"][0]["total_amount"]))
 
+    def test_trial_4_fixes(self):
+        # Holiday airports get non-stops from big regional airports; Portimao has no scheduled flights.
+        _, body = self.search("&max_connections=0", "origin=GLA&destination=PMI")
+        self.assertTrue(body["data"])
+        _, body = self.search("", "origin=EDI&destination=PRM")
+        self.assertEqual(body["data"], [])
+        # Low-cost carriers charge children the adult fare.
+        _, body = self.search("&adults=2&children=1&max_connections=0&limit=200", "origin=BHX&destination=FAO")
+        for o in body["data"]:
+            if o["owner"]["iata_code"] in ("BQ", "LQ", "KQ"):
+                each = {p["passenger_type"]: p["base_amount_each"] for p in o["passengers"]}
+                self.assertEqual(each["adult"], each["child"])
+
 
 if __name__ == "__main__":
     unittest.main()

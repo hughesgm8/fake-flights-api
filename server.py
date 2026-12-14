@@ -159,6 +159,11 @@ def _near_hub(airline, code, limit):
 NO_LOW_COST = {"LHR", "LCY", "HND", "JFK", "DXB", "DOH"}
 # Airports limited by law to nearby flights: Itami is domestic only; LaGuardia and Reagan have perimeter rules.
 MAX_RANGE_KM = {"ITM": 0, "LGA": 2400, "DCA": 2100}
+# Holiday airports that low-cost carriers fly to from bases and big regional airports alike.
+LEISURE = {"PMI", "IBZ", "MAH", "FAO", "AGP", "ALC", "TFS", "LPA", "ACE", "FUE", "SPU", "DBV", "HER", "RHO",
+           "CFU", "KGS", "ZTH", "JMK", "JTR", "PFO", "LCA", "DLM", "AYT", "BJV", "OLB", "CAG", "CTA", "PMO",
+           "NAP", "BRI", "MLA", "FNC", "NCE", "TIV", "VAR", "BOJ"}
+NO_SCHEDULED = {"PRM"}   # OurAirports calls Portimao medium, but it has no scheduled flights
 
 
 @lru_cache(maxsize=None)
@@ -168,6 +173,8 @@ def _near_large(code):
 
 def serves(airline, code):
     a = AIRPORTS[code]
+    if code in NO_SCHEDULED:
+        return False
     if code in airline["hubs"]:
         return True
     if airline["model"] == "low_cost":
@@ -196,6 +203,8 @@ def flies(code, a, b):
         if d > 3800:
             return False
         bases = (a in al["hubs"]) + (b in al["hubs"])
+        if bases < 2 and (a in LEISURE) != (b in LEISURE):   # a holiday airport counts as a base, but not to another
+            bases += 1
         if bases == 2:
             p = 1.0
         elif bases == 1:
@@ -472,7 +481,7 @@ def search(o, d, dep_day, ret_day, adults, children, infants, cabin, max_connect
         brand_cabin = cabin if (owner["model"], cabin) in BRANDS else "economy"
         for name, factor, bags, kg, change, refund in BRANDS[(owner["model"], brand_cabin)]:
             ba = base_adult * factor
-            people = [("adult", adults, ba, tax_adult), ("child", children, ba * 0.75, tax_adult),
+            people = [("adult", adults, ba, tax_adult), ("child", children, ba * (1.0 if owner["model"] == "low_cost" else 0.75), tax_adult),
                       ("infant_without_seat", infants, ba * 0.1, tax_adult * 0.3)]
             breakdown = [{"passenger_type": t, "quantity": n, "base_amount_each": _money(round(b)),
                           "tax_amount_each": _money(round(x, 2)), "total_amount_each": _money(round(b) + round(x, 2))}
