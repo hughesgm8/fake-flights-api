@@ -347,4 +347,6 @@ curl "http://127.0.0.1:8101/v1/flights/search?origin=MAN&destination=OPO&departu
 
 - Airports from [OurAirports](https://ourairports.com/data/) (public domain), filtered to airports with an IATA code and scheduled service. Time zones are from [airportsdata](https://github.com/mborsetti/airportsdata) (MIT). The city each airport serves comes from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
 - `tools/build_data.py` rebuilds `data/airports.csv` from those files. The server never needs them.
+- `tools/route_eval.py` samples routes and reports how many random airport pairs get offers.
+- This README is generated: edit `tools/README.tmpl.md`, then run `tools/fill_readme.py` and `tools/check_readme.py` with the server running (each script says how).
 - Airlines, flight numbers, schedules, aircraft assignments, fares, taxes and seat counts are invented. Any resemblance to a real airline's code or timetable is coincidental.

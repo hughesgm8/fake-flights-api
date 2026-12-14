@@ -1,0 +1,143 @@
+# Fake Flights API
+
+A flight search API that runs on your own machine, for prototypes and studies
+that need flight data without a real supplier.
+
+**Real:** the airports. There are 4,008 airports with scheduled airline service
+worldwide, with their codes, names, cities, coordinates and time zones.
+Distances, flight times, time zones and daylight saving all follow from them.
+
+**Generated:** the airlines and everything they sell. 34 fictional airlines fly
+from real hub airports, in three fictional alliances, alongside five fictional low-cost
+carriers with real base airports (they keep away from slot-bound hubs such as
+Heathrow, and from small fields beside a big airport). Each route has a timetable that repeats week
+to week, with stable flight numbers. Connections are built through hubs with
+real connecting times, and never double back (no Gatwick to Barcelona via
+Manchester) or start with a short feeder hop; two stops are offered only on
+trips over 3,000 km. Flights from the Americas to Europe and Africa mostly
+leave in the evening and land the next morning. Fares depend on distance, day of week, season, time of
+day and seats left, and come in fare brands with different bags and change
+rules.
+
+The same query always returns the same offers.
+
+- Python 3.9 or later, standard library only. Nothing to install.
+- Listens on `127.0.0.1` only. Makes no network calls and writes nothing to disk.
+- Read-only: there is search, but no booking.
+
+The response shapes follow real flight APIs, in a simplified form:
+[Duffel](https://duffel.com/docs/api/offers) (offers, slices, segments, fare
+brands, conditions) and [Amadeus Flight Offers Search](https://github.com/amadeus4dev/amadeus-open-api-specification)
+(query parameters, error format, bookable seats).
+
+## Run it
+
+```bash
+python3 server.py          # http://127.0.0.1:8101
+python3 server.py 9000     # another port
+```
+
+Self-check: `python3 test_server.py`.
+
+## Conventions
+
+- Base URL `http://127.0.0.1:8101`. All endpoints are `GET`, under `/v1/`.
+- `GET /` and `GET /v1/docs` return a plain-text summary of the endpoints.
+- A list comes as `{"data": [...], "meta": {...}}` and a single item as `{"data": {...}}`.
+- Money is pounds sterling (`GBP`), given as decimal strings such as `"123.45"`, as real flight APIs do. Parse them before doing arithmetic.
+- Dates are `YYYY-MM-DD`. Times are local to the airport, ISO 8601 with UTC offset (`2027-05-14T10:20:00+01:00`). A flight can arrive on a later local date than it left.
+- Durations are given twice: ISO 8601 (`"PT2H20M"`) and whole minutes (`duration_minutes`).
+- Search dates run from today to 330 days ahead. The error for a later date names the last allowed date.
+- CORS is open (`Access-Control-Allow-Origin: *`), so a web page can call the API directly.
+- Unknown or repeated query parameters are an error (400), so a misspelt one is never silently ignored.
+- Errors come as a list, with HTTP status 400 (bad input) or 404 (unknown airport or path):
+
+{{json /v1/flights/search?origin=MAN&destination=OPO&departure_date=2027-05-14&return_date=2027-05-10}}
+
+## `GET /v1/airports`
+
+Search the airports. Exact code matches come first, then airports whose city
+matches, then larger airports.
+
+| Parameter | Required | Meaning |
+|---|---|---|
+| `q` | no | Text matched against the code, name, city and alternative names. Case and accents are ignored (`krakow` finds Kraków). |
+| `city` | no | The served city, matched exactly (case and accents ignored): `city=London&country_code=GB` gives LCY, LGW, LHR, LTN and STN (without `country_code` it adds London, Ontario). If nothing matches, `meta.note` suggests similar city names (`New York` gives `New York City`). |
+| `country_code` | no | ISO 3166 two-letter code, for example `PT`. |
+| `size` | no | `large`, `medium`, `small` or `any` (default). |
+| `limit` | no | 1 to 500. Default 20. |
+
+`city_name` is the city the airport serves, from the cities within 50 km: a
+city of 2 million or more if there is one (Gatwick and Luton serve London), else
+the city its municipality names (Liverpool's airport serves Liverpool), else the
+largest. `municipality` gives the town it sits in. A `q` search also matches
+alternative names, so `q=london` finds Londonderry too: use `city` to get only
+one city's airports.
+
+{{curl /v1/airports?q=porto&limit=1}}
+
+`GET /v1/airports/{iata_code}` returns one airport, for example `/v1/airports/OPO`.
+
+## `GET /v1/airlines`
+
+The fictional airlines, with their hubs, alliance (`null` for low-cost
+carriers) and the continents they fly within.
+
+## `GET /v1/flights/search`
+
+Offers for a route on given dates, as a return trip or one way.
+
+| Parameter | Required | Meaning |
+|---|---|---|
+| `origin`, `destination` | yes | IATA airport codes from `/v1/airports`. City codes such as `LON` or `NYC` are not accepted: the 404 lists the city's airports, so search each one. |
+| `departure_date` | yes | Local date of the outbound flight. |
+| `return_date` | no | Local date of the return flight, on or after `departure_date`. Leave it out for one way. |
+| `adults` | no | 1 to 9. Default 1. |
+| `children` | no | Aged 2 to 11, 0 to 9. Default 0. Anyone 12 or over flies as an adult. |
+| `infants` | no | Under 2, on an adult's lap; no more than `adults`. Default 0. Everyone together: at most 9. |
+| `cabin_class` | no | `economy` (default), `premium_economy`, `business` or `first`. On a journey where a short flight lacks that cabin, that segment's `cabin_class` shows the cabin actually flown. |
+| `max_connections` | no | 0 (non-stop only), 1 or 2 (default), in each direction. |
+| `sort` | no | `price` (default, cheapest first) or `duration` (fastest first). |
+| `limit` | no | 1 to 200. Default 50. `meta.total` says how many offers there were. |
+
+An empty `data` list means there are no flights on that route and date. Small
+airports often fly only on some days of the week. Some airports serve only nearby
+places: Osaka Itami (ITM) is domestic, so search Kansai (KIX) for Osaka abroad.
+
+There is no open-jaw search (into one city, home from another): search two
+one-way trips. There is no time filter either: filter `departing_at` and
+`arriving_at` yourself.
+
+Each offer is one way of making the whole trip, at one fare brand:
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique, stable for the same query. |
+| `owner` | The airline selling the trip (`iata_code`, `name`). Connecting segments can be flown by an alliance partner. |
+| `cabin_class`, `fare_brand_name` | For example `economy` with `Economy Light`, `Economy Standard` or `Economy Flex`. Low-cost carriers sell `Basic`, `Regular` and `Plus`. |
+| `total_amount` | `base_amount` plus `tax_amount`, for all passengers. |
+| `passengers` | Price per passenger type: `adult`, `child`, `infant_without_seat`, each with `quantity` and amounts each. |
+| `seats_available` | Seats left at this fare, 1 to 9 (9 means 9 or more). Always at least `adults` plus `children`: fares without a seat for everyone are left out. |
+| `baggage_per_passenger` | `carry_on` and `checked` bag counts, and `checked_weight_kg`. |
+| `conditions` | `change_before_departure` and `refund_before_departure`: `allowed` and a `penalty_amount`. |
+| `total_emissions_kg` | Estimated CO2 for all passengers with seats. |
+| `total_duration_minutes` | Both directions added together. |
+| `slices` | One per direction. Each has origin, destination, `departing_at`, `arriving_at`, `duration`, `stops`, `via` (the connecting airports' codes in order, such as `["AMS"]`; `[]` if non-stop) and `segments`. |
+
+A segment is one flight: `flight_number`, `marketing_carrier`,
+`operating_carrier`, `aircraft`, `origin`, `destination`, local `departing_at`
+and `arriving_at`, `duration`, `distance_km`, `cabin_class` and, when another
+flight follows, `layover_minutes_after`.
+
+Example: two adults, Manchester to Porto, Friday to Monday. This is the
+cheapest offer, non-stop each way on a low-cost carrier (the full response has 87):
+
+{{curl /v1/flights/search?origin=MAN&destination=OPO&departure_date=2027-05-14&return_date=2027-05-17&adults=2&limit=1}}
+
+## Data and licences
+
+- Airports from [OurAirports](https://ourairports.com/data/) (public domain), filtered to airports with an IATA code and scheduled service. Time zones are from [airportsdata](https://github.com/mborsetti/airportsdata) (MIT). The city each airport serves comes from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+- `tools/build_data.py` rebuilds `data/airports.csv` from those files. The server never needs them.
+- `tools/route_eval.py` samples routes and reports how many random airport pairs get offers.
+- This README is generated: edit `tools/README.tmpl.md`, then run `tools/fill_readme.py` and `tools/check_readme.py` with the server running (each script says how).
+- Airlines, flight numbers, schedules, aircraft assignments, fares, taxes and seat counts are invented. Any resemblance to a real airline's code or timetable is coincidental.
